@@ -57,7 +57,8 @@ mapServer <- function(id, app_data, selected_msa, controls) {
     # MSA, so it is drawn at the size it is shown at, not while hidden.
     output$map <- leaflet::renderLeaflet({
       selected_msa()
-      national_basemap(app_data$state_shapes, app_data$neighbor_shapes, app_data$relief_bounds)
+      national_basemap(app_data$state_shapes, app_data$neighbor_shapes, app_data$relief_bounds,
+                       app_data$river_shapes, app_data$lake_shapes, app_data$border_lines)
     })
 
     # --- national circles ----------------------------------------------------
@@ -100,10 +101,11 @@ mapServer <- function(id, app_data, selected_msa, controls) {
 # (z-index 400), where the MSA outlines and circles go, so labels never cover a
 # circle. Nothing here is interactive, so clicks fall through to the MSAs.
 #
-# Shaded relief (when step 10 has built it; relief_bounds = NULL leaves it out):
-# a greyscale image of Natural Earth's Gray Earth, water already white, laid
-# over the grey land in its own pane with a multiply blend (basemap_css()), so
-# the land keeps its grey and only the terrain darkens it. The render hook adds
+# Shaded relief (when step 11 has built it; relief_bounds = NULL leaves it out):
+# a colour image of Natural Earth II (land-cover tints and hillshade), water
+# already white, laid over the near-white land in its own pane with a multiply
+# blend (basemap_css()), so the land shows the image's colours and water is
+# left unchanged. The render hook adds
 # it with Proj4Leaflet's L.Proj.imageOverlay, which places an image by its
 # corners in EPSG:5070 metres (relief_bounds), at relief_opacity.
 # A blend only mixes with what is drawn inside the map's own layer, not the
@@ -111,24 +113,51 @@ mapServer <- function(id, app_data, selected_msa, controls) {
 # drawn under the land: without it the image's white water would wash out the
 # water colour instead of leaving it unchanged.
 #
+# Major rivers (when step 11 has built them; river_shapes = NULL leaves them
+# out): lines in their own pane above the relief and below the labels, thicker
+# for Natural Earth's larger ranks (river_style, constants.R).
+# Major lakes (lake_shapes, also optional): flat water-coloured polygons with
+# no outline in a pane between the relief and the rivers. Above the relief, so
+# they cover its own lake pixels (it shows the Great Salt Lake as a white
+# patch); below the rivers, so rivers run on through reservoirs.
+#
 # The view is first fitted to the lower 48 (national_bounds), then the render
 # hook zooms national_zoom_in whole levels closer (about the map's centre) and
 # pans slightly southeast (national_view_shift) so all of the lower 48 fits,
 # since Albers puts the country's visual centre south-east of the box's. The
 # same hook then tells the server the map is drawn (input$map_ready), the cue
 # to send the circles.
-national_basemap <- function(state_shapes, neighbor_shapes, relief_bounds = NULL) {
+national_basemap <- function(state_shapes, neighbor_shapes, relief_bounds = NULL, river_shapes = NULL,
+                             lake_shapes = NULL, border_lines = NULL) {
+  # Land is outlined in white. With border_lines (step 11: every land border
+  # except Texas-Mexico, which the Rio Grande marks instead) the polygons get
+  # no outline and the lines are drawn over them; without, each polygon
+  # outlines itself.
+  outline <- is.null(border_lines)
   land <- function(map, data, fill) {
     leaflet::addPolygons(
       map,
       data        = data,
       group       = "basemap",
+      stroke      = outline,
       color       = basemap_colors$state_border,
       weight      = 1,
       opacity     = 1,
       fillColor   = fill,
       fillOpacity = 1,
       options     = leaflet::pathOptions(pane = "basemap", interactive = FALSE)
+    )
+  }
+  borders <- function(map) {
+    if (outline) return(map)
+    leaflet::addPolylines(
+      map,
+      data    = border_lines,
+      group   = "basemap",
+      color   = basemap_colors$state_border,
+      weight  = 1,
+      opacity = 1,
+      options = leaflet::pathOptions(pane = "basemap", interactive = FALSE)
     )
   }
   labels <- function(map, lng, lat, text, class) {
@@ -152,7 +181,40 @@ national_basemap <- function(state_shapes, neighbor_shapes, relief_bounds = NULL
   map <- leaflet::leaflet(options = leaflet::leafletOptions(crs = albers_crs(), minZoom = 0, maxZoom = 6)) |>
     leaflet::addMapPane("basemap", zIndex = 380) |>
     leaflet::addMapPane("relief", zIndex = 385) |>
+    leaflet::addMapPane("lakes", zIndex = 386) |>
+    leaflet::addMapPane("rivers", zIndex = 387) |>
     leaflet::addMapPane("basemap_labels", zIndex = 390)
+
+  # Lakes: flat water colour, no outline, like the oceans and Great Lakes.
+  if (!is.null(lake_shapes)) {
+    map <- leaflet::addPolygons(
+      map,
+      data        = lake_shapes,
+      group       = "basemap",
+      stroke      = FALSE,
+      fillColor   = basemap_colors$background,
+      fillOpacity = 1,
+      options     = leaflet::pathOptions(pane = "lakes", interactive = FALSE)
+    )
+  }
+
+  # Rivers: width tapers linearly from widest (rank 0) to narrowest (max_rank).
+  # The Rio Grande along Texas (border = TRUE, from step 11) gets its own,
+  # stronger width and opacity, since it stands in for the border line there.
+  if (!is.null(river_shapes)) {
+    taper     <- pmin(river_shapes$scalerank / river_style$max_rank, 1)
+    is_border <- if (is.null(river_shapes$border)) rep(FALSE, nrow(river_shapes)) else river_shapes$border
+    map <- leaflet::addPolylines(
+      map,
+      data    = river_shapes,
+      group   = "basemap",
+      color   = river_style$color,
+      weight  = ifelse(is_border, river_style$border_weight,
+                       river_style$widest - taper * (river_style$widest - river_style$narrowest)),
+      opacity = ifelse(is_border, river_style$border_opacity, river_style$opacity),
+      options = leaflet::pathOptions(pane = "rivers", interactive = FALSE)
+    )
+  }
 
   # The relief image's footprint, in the water colour, under the land (see above).
   # Its edges are segmentized so they follow the image's straight Albers edges
@@ -185,11 +247,15 @@ national_basemap <- function(state_shapes, neighbor_shapes, relief_bounds = NULL
   map |>
     land(neighbor_shapes, basemap_colors$neighbor_land) |>
     land(state_shapes, basemap_colors$land) |>
+    borders() |>
     labels(state_shapes$label_lng, state_shapes$label_lat, state_shapes$STUSPS, "state-label") |>
     labels(place_labels$lng, place_labels$lat, place_labels$label, place_labels$class) |>
     labels(ocean_labels$lng, ocean_labels$lat,
            lapply(seq_len(nrow(ocean_labels)), function(i) ocean_label_html(ocean_labels[i, ])),
            "water-label") |>
+    labels(lake_labels$lng, lake_labels$lat,
+           lapply(seq_len(nrow(lake_labels)), function(i) ocean_label_html(lake_labels[i, ], spacing = lake_label_spacing)),
+           "water-label lake-label") |>
     leaflet::fitBounds(national_bounds[1], national_bounds[2], national_bounds[3], national_bounds[4]) |>
     # While the pointer is over an MSA's area or its circle, show its outline
     # and its circle's label (population and land-use change), with the label
@@ -314,12 +380,13 @@ national_basemap <- function(state_shapes, neighbor_shapes, relief_bounds = NULL
 basemap_label_serif <- "Georgia, 'Times New Roman', serif"
 basemap_label_sans  <- "'Helvetica Neue', Helvetica, Arial, sans-serif"
 
-# One curved ocean label (a row of ocean_labels, constants.R) as inline SVG.
+# One curved water label (a row of ocean_labels or lake_labels, constants.R)
+# as inline SVG.
 #
 # Leaflet labels can't curve, so the label holds a small SVG that writes the
 # name along an arc with <textPath>. The text stays real text in the water
-# labels' style (basemap_css(): serif italic, blue), with ocean-style wide
-# letter spacing.
+# labels' style (basemap_css(): serif italic, blue), with `spacing` px between
+# letters (the oceans' wide 3 by default; the lakes pass lake_label_spacing).
 # The arc is a quadratic Bezier, built flat and then turned:
 #   1. chord from (-length/2, 0) to (length/2, 0); the control point at
 #      (0, -2 * bend) makes the curve's middle bow out by `bend` px (a
@@ -329,7 +396,7 @@ basemap_label_sans  <- "'Helvetica Neue', Helvetica, Arial, sans-serif"
 # The SVG is sized to the turned curve plus room for the text's height, and
 # centred on (0, 0), so Leaflet's centred label puts the label's middle on its
 # lng/lat. The text is centred along the curve (startOffset 50%).
-ocean_label_html <- function(o, text_pad = 14) {
+ocean_label_html <- function(o, text_pad = 14, spacing = 3) {
   turn <- function(x, y) {
     a <- o$angle * pi / 180
     c(x * cos(a) - y * sin(a), x * sin(a) + y * cos(a))
@@ -348,7 +415,7 @@ ocean_label_html <- function(o, text_pad = 14) {
     ' style="overflow:visible; display:block;">',
     '<path id="', path_id, '" fill="none" d="M ', f(p0[1]), " ", f(p0[2]),
     " Q ", f(p1[1]), " ", f(p1[2]), " ", f(p2[1]), " ", f(p2[2]), '"/>',
-    '<text style="letter-spacing:3px;" dominant-baseline="middle">',
+    '<text style="letter-spacing:', spacing, 'px;" dominant-baseline="middle">',
     '<textPath href="#', path_id, '" xlink:href="#', path_id, '" startOffset="50%" text-anchor="middle">',
     htmltools::htmlEscape(o$label), "</textPath></text></svg>"
   ))
@@ -357,6 +424,10 @@ ocean_label_html <- function(o, text_pad = 14) {
 basemap_css <- function(map_id) {
   paste0(
     "#", map_id, " { background: ", basemap_colors$background, "; }\n",
+    # the Leaflet credit as plain text, without its white box (like the dot
+    # map's, dot_map_controls_css()), in the state labels' grey
+    "#", map_id, " .leaflet-control-attribution { background: transparent; color: #8A8A8A; }\n",
+    "#", map_id, " .leaflet-control-attribution a { color: inherit; }\n",
     ".leaflet-relief-pane { mix-blend-mode: multiply; }\n",
     ".basemap-label { color: #8A8A8A; text-shadow: 0 0 2px #FFFFFF, 0 0 2px #FFFFFF;",
     " pointer-events: none; white-space: nowrap; }\n",
@@ -370,6 +441,11 @@ basemap_css <- function(map_id) {
     " text-shadow: none; letter-spacing: 1px; }\n",
     # the curved ocean labels (ocean_label_html()): SVG text takes the label's colour
     ".leaflet-tooltip.water-label text { fill: currentColor; }\n",
+    # the Great Lakes (lake_labels): the oceans' style, smaller and softer.
+    # Set on the SVG text, not the label: leaflet writes font-size (its
+    # labelOptions textsize, 10px) and opacity (0.9) onto the label element
+    # itself, and those inline styles beat any rule on the element.
+    ".leaflet-tooltip.water-label.lake-label text { font-size: 8.5px; opacity: 0.48; }\n",
     # the MSA hover label (msa_label_options()): no pointer triangle
     ".leaflet-tooltip.msa-label:before { display: none; }\n"
   )
@@ -381,7 +457,7 @@ national_legend_ids <- c("density_legend", "size_legend")
 #
 # Size encodes |new developed land| of `dev_class` (square-root scaled, see
 # circle_radius()); fill encodes new residents per new square mile on a
-# diverging TealRose scale (density_palette()), negative where the metro lost
+# diverging magenta-blue scale (density_palette()), negative where the metro lost
 # people. Metros where the class did not grow (or shrank) are grey. Circles
 # have no outline (stroke = FALSE); overlaps show through the 0.85 fill
 # opacity. Big circles are drawn first so small ones stay
@@ -463,13 +539,13 @@ national_labels <- function(circles) {
 # side of zero is proportional to the range of values there.
 #   - the bar is a CSS linear-gradient through density_palette()'s stops, which
 #     are the exact colours the circles get
-#   - the ticks are 0, which marks where the colours turn from rose (population
-#     loss) to teal (growth), plus density_palette()'s round numbers. Round
+#   - the ticks are 0, which marks where the colours turn from magenta (population
+#     loss) to blue (growth), plus density_palette()'s round numbers. Round
 #     numbers within 12% of the bar's width of zero are dropped so their
 #     labels can't overlap the 0. Most metros grew, so zero usually sits near
 #     the bar's left end, where a centred "0" would be clipped: within 6% of
 #     either end its label is anchored to that side instead of centred.
-#   - a small grey note under the numbers saying red shades mean population
+#   - a small grey note under the numbers saying magenta shades mean population
 #     loss, since the bar no longer labels its ends
 density_legend_html <- function(pal) {
   pct <- function(f) sprintf("%.2f%%", 100 * f)
@@ -510,7 +586,7 @@ density_legend_html <- function(pal) {
     "New residents per new sq mi developed</div>",
     bar, tick_row,
     '<div style="font-size:9px; font-style:italic; color:#777; margin-top:2px;">',
-    "Red shades indicate population loss</div>",
+    "Magenta shades indicate population loss</div>",
     "</div>"
   )
 }

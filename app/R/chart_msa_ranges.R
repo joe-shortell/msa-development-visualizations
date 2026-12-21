@@ -7,13 +7,14 @@
 # the median metro):
 #   1. new developed land          square miles added
 #   2. population growth           people added (negative = people lost)
-#   3. land per new resident       square feet of new developed land per new
-#                                  resident
+#   3. residents per new land      new residents per square mile of new
+#                                  developed land, the national map's circle
+#                                  colour (negative = people lost)
 # Each line runs from the lowest metro to the highest. Every metro is a small
 # grey dot on it, and the selected metro is a larger dot in an accent colour,
 # labelled with its name and value. That shows at a glance whether a metro
-# grew a lot or a little, and whether it used land sparingly or generously
-# compared with its peers.
+# grew a lot or a little, and whether its new land housed many new people or
+# few compared with its peers.
 #
 # The input is app_data$pop_dev, the national map's table (step 08 of the
 # pipeline): one row per MSA x year (1999-2024) x land class, with
@@ -32,17 +33,13 @@
 # Both use ordinary dplyr, tidyr and ggplot2 calls. app.R (and the tests'
 # setup.R) load those packages with library() before these functions run.
 
-# Square feet in one square mile (5,280 ft x 5,280 ft), for converting new
-# developed land into square feet per new resident.
-sqft_per_mi2 <- 5280^2
-
 # The three measures in the order they are stacked (top to bottom), with the
 # title shown beside each line and the unit printed after the selected value.
 # `measure` is the short name used inside the code.
 range_measures <- data.frame(
-  measure = c("land_added", "pop_added", "sqft_per_resident"),
-  title   = c("New developed land", "Population growth", "Developed land\nper new resident"),
-  unit    = c("sq mi", "people", "sq ft")
+  measure = c("land_added", "pop_added", "residents_per_mi2"),
+  title   = c("New developed land", "Population growth", "New residents per\nnew sq mi developed"),
+  unit    = c("sq mi", "people", "per sq mi")
 )
 
 ### 1. the data -------------------------------------------------------------------
@@ -78,17 +75,19 @@ msa_range_data <- function(pop_dev, yr_from, yr_to, dev_class = 0L) {
     ) |>
     # Step 1: compute the three changes for each MSA.
     # land_added and pop_added are the plain differences, end year minus start.
-    # sqft_per_resident divides the new land (converted to square feet) by the
-    # new people. That ratio only means something when the metro gained
-    # people: with a loss (Detroit, Pittsburgh) it would be negative, and with
-    # no change it would divide by zero. In those cases it is set to NA, so
-    # the metro gets no dot on that line (and, if selected, a note instead).
+    # residents_per_mi2 divides the new people by the new land, the same rule
+    # as the national map's circle colour (msa_map_data(), stats.R), so the
+    # two always agree. It is negative where the metro lost people (Detroit,
+    # Pittsburgh) while still adding land. It only means something when the
+    # land grew: with no new land it would divide by zero, and with land lost
+    # the sign would flip. In those cases it is set to NA, so the metro gets
+    # no dot on that line (and, if selected, a note instead).
     mutate(
       land_added        = dev_to - dev_from,
       pop_added         = pop_to - pop_from,
-      sqft_per_resident = if_else(
-        pop_added > 0,
-        land_added * sqft_per_mi2 / pop_added,
+      residents_per_mi2 = if_else(
+        land_added > 0,
+        pop_added / land_added,
         NA_real_
       )
     ) |>
@@ -100,9 +99,9 @@ msa_range_data <- function(pop_dev, yr_from, yr_to, dev_class = 0L) {
     # Step 3: reshape from wide to long.
     # The three measure columns become two columns: `measure` (which one it
     # is) and `value` (its number). Each MSA becomes three rows.
-    select(MSA, short_name, land_added, pop_added, sqft_per_resident) |>
+    select(MSA, short_name, land_added, pop_added, residents_per_mi2) |>
     pivot_longer(
-      cols      = c(land_added, pop_added, sqft_per_resident),
+      cols      = c(land_added, pop_added, residents_per_mi2),
       names_to  = "measure",
       values_to = "value"
     ) |>
@@ -163,19 +162,20 @@ msa_range_plot <- function(range_data, selected_msa) {
     )
 
   # Step 3: a note for any measure where the selected metro has no value.
-  # That only happens on land per new resident when the metro lost people. The
-  # note sits at the middle of that line, where the dot would otherwise be.
+  # That only happens on residents per new land when the metro gained no land
+  # of the chosen type. The note sits at the middle of that line, where the
+  # dot would otherwise be.
   undefined <- range_data |>
     filter(MSA == selected_msa, is.na(value)) |>
     left_join(range_ends, by = "measure") |>
     mutate(
       middle = (low + high) / 2,
-      label  = paste0(short_name, ": population fell, so not defined")
+      label  = paste0(short_name, ": no new land of this type, so not defined")
     )
 
   # Step 4: a dashed zero line on any measure whose line crosses zero
-  # (population growth, which has metros on both sides), so gains and losses
-  # can be told apart.
+  # (population growth and residents per new land, when some metros lost
+  # people), so gains and losses can be told apart.
   zero_lines <- range_ends |>
     filter(low < 0, high > 0)
 

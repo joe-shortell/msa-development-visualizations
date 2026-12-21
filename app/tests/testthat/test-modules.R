@@ -35,12 +35,18 @@ test_that("clicking a circle or outline selects that MSA; other shapes don't", {
 
 test_that("the comparison chart renders for a growing and a shrinking MSA", {
   selected <- reactiveVal(alpha_beta)
-  testServer(msaViewServer, args = list(app_data = fixture_app_data(), selected_msa = selected, controls = map_controls()), {
+  class    <- reactiveVal(0L)
+  controls <- list(year_range = reactive(c(2010, 2020)), dev_class = class)
+  testServer(msaViewServer, args = list(app_data = fixture_app_data(), selected_msa = selected, controls = controls), {
     # sent as SVG, drawn at the slot's reported size
     expect_match(output$range_chart$html, "<svg", fixed = TRUE)
-    selected(gamma)                           # lost people: the per-resident note
+    selected(gamma)                           # lost people: a negative dot, no note
     session$flushReact()
-    expect_match(output$range_chart$html, "population fell", fixed = TRUE)
+    expect_false(grepl("not defined", output$range_chart$html, fixed = TRUE))
+    selected(alpha_beta)
+    class(21L)                                # open space shrank: the note instead
+    session$flushReact()
+    expect_match(output$range_chart$html, "no new land of this type", fixed = TRUE)
   })
 })
 
@@ -61,7 +67,7 @@ test_that("the land cover panel falls back to a message when the images are miss
   })
 })
 
-test_that("yearly image paths follow step 10's www/frames/<dir>/<year>.jpg", {
+test_that("yearly image paths follow step 11's www/frames/<dir>/<year>.jpg", {
   expect_equal(lc_frame_srcs("alpha", 1999:2000),
                c("frames/alpha/1999.jpg", "frames/alpha/2000.jpg"))
 })
@@ -216,6 +222,16 @@ test_that("the Pacific and Atlantic labels are curved SVG text, never upside dow
   expect_match(basemap_css("map-map"), ".leaflet-tooltip.water-label text { fill: currentColor; }", fixed = TRUE)
 })
 
+test_that("the Great Lakes are curved water labels, smaller and tighter than the oceans", {
+  expect_setequal(lake_labels$label, paste("Lake", c("Superior", "Michigan", "Huron", "Erie", "Ontario")))
+  for (i in seq_len(nrow(lake_labels))) {
+    html <- as.character(ocean_label_html(lake_labels[i, ], spacing = lake_label_spacing))
+    expect_match(html, paste0(">", lake_labels$label[i], "</textPath>"), fixed = TRUE)
+    expect_match(html, paste0("letter-spacing:", lake_label_spacing, "px;"), fixed = TRUE)
+  }
+  expect_match(basemap_css("map-map"), ".leaflet-tooltip.water-label.lake-label text {", fixed = TRUE)
+})
+
 test_that("the national view is applied once the map is visible, and re-renders don't stack layers", {
   d <- fixture_app_data()
   hook <- national_basemap(d$state_shapes, d$neighbor_shapes, d$relief_bounds)$jsHooks$render[[1]]
@@ -229,6 +245,79 @@ test_that("the national view is applied once the map is visible, and re-renders 
   # the relief replaces the previous render's; hover handlers are set up once per map
   expect_match(hook$code, "if (map._national.relief) map.removeLayer(map._national.relief);", fixed = TRUE)
   expect_match(hook$code, "if (!map._national) {", fixed = TRUE)
+})
+
+test_that("major rivers are drawn in their own pane, thicker for larger ranks, and are optional", {
+  d <- fixture_app_data()
+  calls <- function(map) vapply(map$x$calls, `[[`, character(1), "method")
+  with_rivers <- national_basemap(d$state_shapes, d$neighbor_shapes, d$relief_bounds, d$river_shapes)
+  lines <- Filter(function(cl) cl$method == "addPolylines", with_rivers$x$calls)
+  expect_length(lines, 1)
+  style <- lines[[1]]$args[[4]]
+  expect_equal(style$pane, "rivers")
+  expect_equal(style$weight, c(river_style$widest, river_style$narrowest))
+  # without rivers (an app_data built before step 10) the map still draws
+  expect_false("addPolylines" %in% calls(national_basemap(d$state_shapes, d$neighbor_shapes, d$relief_bounds)))
+})
+
+test_that("major lakes are drawn in the water colour in their own pane, and are optional", {
+  d <- fixture_app_data()
+  with_lakes <- national_basemap(d$state_shapes, d$neighbor_shapes, d$relief_bounds,
+                                 d$river_shapes, d$lake_shapes)
+  lake_calls <- Filter(function(cl) cl$method == "addPolygons" &&
+                         identical(cl$args[[4]]$pane, "lakes"), with_lakes$x$calls)
+  expect_length(lake_calls, 1)
+  expect_equal(lake_calls[[1]]$args[[4]]$fillColor, basemap_colors$background)
+  expect_false(lake_calls[[1]]$args[[4]]$stroke)
+  without <- national_basemap(d$state_shapes, d$neighbor_shapes, d$relief_bounds, d$river_shapes)
+  expect_false(any(vapply(without$x$calls, function(cl) cl$method == "addPolygons" &&
+                            identical(cl$args[[4]]$pane, "lakes"), logical(1))))
+})
+
+test_that("with border_lines the land has no outlines and the borders are drawn as lines", {
+  d <- fixture_app_data()
+  borders <- st_sf(geometry = st_sfc(st_linestring(rbind(c(1, 0), c(1, 1))), crs = 4326))
+  land_calls <- function(map) Filter(function(cl) cl$method == "addPolygons" &&
+                                       identical(cl$args[[4]]$pane, "basemap") &&
+                                       !identical(cl$args[[4]]$fillColor, basemap_colors$background),
+                                     map$x$calls)
+  line_calls <- function(map) Filter(function(cl) cl$method == "addPolylines" &&
+                                       identical(cl$args[[4]]$pane, "basemap"), map$x$calls)
+  with_lines <- national_basemap(d$state_shapes, d$neighbor_shapes, border_lines = borders)
+  expect_true(all(vapply(land_calls(with_lines), function(cl) isFALSE(cl$args[[4]]$stroke), logical(1))))
+  expect_length(line_calls(with_lines), 1)
+  # without border_lines (an older app_data) each polygon outlines itself
+  without <- national_basemap(d$state_shapes, d$neighbor_shapes)
+  expect_true(all(vapply(land_calls(without), function(cl) isTRUE(cl$args[[4]]$stroke), logical(1))))
+  expect_length(line_calls(without), 0)
+})
+
+test_that("the Rio Grande along Texas is drawn thicker and stronger than other rivers", {
+  d <- fixture_app_data()
+  rivers <- d$river_shapes
+  rivers$border <- c(FALSE, TRUE)
+  map   <- national_basemap(d$state_shapes, d$neighbor_shapes, river_shapes = rivers)
+  style <- Filter(function(cl) cl$method == "addPolylines", map$x$calls)[[1]]$args[[4]]
+  expect_equal(style$weight[2], river_style$border_weight)
+  expect_equal(style$opacity, c(river_style$opacity, river_style$border_opacity))
+})
+
+test_that("the side panel's Data sources button opens the sources in a pop-up", {
+  html <- as.character(national_side_panel())
+  expect_match(html, 'data-target="#data-sources-modal"', fixed = TRUE)
+  expect_match(html, 'id="data-sources-modal"', fixed = TRUE)
+  expect_match(html, "IPUMS National Historical Geographic Information System", fixed = TRUE)
+})
+
+test_that("the side panel's paragraphs rotate: all in the page, one active, each held long enough to read", {
+  html <- as.character(national_side_panel())
+  for (p in side_panel_paragraphs) expect_match(html, htmltools::htmlEscape(p), fixed = TRUE)
+  expect_equal(lengths(regmatches(html, gregexpr('<p class="active">', html, fixed = TRUE))), 1)
+  # one hold time per paragraph: words x ms per word, at least the minimum
+  words <- lengths(strsplit(trimws(side_panel_paragraphs), "\\s+"))
+  hold  <- as.integer(pmax(side_panel_min_ms, words * side_panel_ms_per_word))
+  expect_match(html, paste0("var hold = [", paste(hold, collapse = ", "), "]"), fixed = TRUE)
+  expect_false(grepl("rotator-dots", html, fixed = TRUE))
 })
 
 test_that("the reader can't zoom out past the opening view", {

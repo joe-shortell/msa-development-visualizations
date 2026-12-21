@@ -20,15 +20,26 @@ test_that("msa_range_data() computes the three measures between the chosen years
   a <- fixture_msas[1]
   expect_equal(value_of(d, a, "land_added"), 20)
   expect_equal(value_of(d, a, "pop_added"), 500)
-  expect_equal(value_of(d, a, "sqft_per_resident"), 20 * 5280^2 / 500)
+  expect_equal(value_of(d, a, "residents_per_mi2"), 500 / 20)
   expect_equal(unique(d$short_name[d$MSA == a]), "Alpha")
 })
 
-test_that("land per new resident is NA where the MSA lost people", {
+test_that("residents per new land is negative where the MSA lost people, NA where land didn't grow", {
   d <- chart_data()
   g <- fixture_msas[2]
   expect_equal(value_of(d, g, "pop_added"), -200)
-  expect_true(is.na(value_of(d, g, "sqft_per_resident")))
+  expect_equal(value_of(d, g, "residents_per_mi2"), -200 / 10)
+  # open space shrank in Alpha-Beta (50 -> 45 sq mi): no value
+  expect_true(is.na(value_of(chart_data(21L), fixture_msas[1], "residents_per_mi2")))
+})
+
+test_that("residents per new land matches the national map's circle colour", {
+  fx  <- fixture_app_data()
+  map <- msa_map_data(fx$msa_centers, fx$msa_pop_dev, fx$pop_dev, 2010, 2020, 0L)
+  d   <- chart_data()
+  for (msa in fixture_msas) {
+    expect_equal(value_of(d, msa, "residents_per_mi2"), map$density[map$MSA == msa])
+  }
 })
 
 test_that("the land measures use the chosen land class", {

@@ -31,13 +31,13 @@ app_files <- c(
   file.path("www", list.files(file.path(app_dir, "www"), recursive = TRUE))
 )
 
-# Fail before uploading if step 10's outputs or the key file are missing,
+# Fail before uploading if step 11's outputs or the key file are missing,
 # rather than deploying an app that errors on launch.
 required <- c("app.R", ".Renviron", file.path("data", "app_data.rds"))
 missing <- required[!file.exists(file.path(app_dir, required))]
 if (length(missing) > 0) {
   stop("Missing from app/: ", paste(missing, collapse = ", "),
-       ". Run R/10_build_app_data.R (and add app/.Renviron) first.")
+       ". Run R/11_build_app_data.R (and add app/.Renviron) first.")
 }
 
 ### deploy ----------------------------------------------------------------------

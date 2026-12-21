@@ -2,7 +2,7 @@
 data/
 output/
 app/data/
-# the app's images, rebuilt by R/10_build_app_data.R (app/www/fonts/ is tracked:
+# the app's images, rebuilt by R/11_build_app_data.R (app/www/fonts/ is tracked:
 # the bundled chart font and its licence can't be regenerated)
 app/www/frames/
 app/www/basemap/

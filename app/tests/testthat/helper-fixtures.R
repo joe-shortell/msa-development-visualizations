@@ -26,7 +26,7 @@ fixture_app_data <- function() {
     MSA      = fixture_msas,
     gif_file  = c("alpha.gif", "gamma.gif"),
     frame_dir = c("alpha", "gamma"),   # no images exist for these under www/frames
-    # view frame and dot area corners, as step 10 stores them from msa_frame()
+    # view frame and dot area corners, as step 11 stores them from msa_frame()
     frame_lng1 = c(-0.1, 4.9), frame_lat1 = -0.1, frame_lng2 = c(1.1, 6.1), frame_lat2 = 1.1,
     dots_lng1  = c(-0.25, 4.75), dots_lat1 = -0.25, dots_lng2 = c(1.25, 6.25), dots_lat2 = 1.25,
     geometry = st_sfc(square(0), square(5), crs = 4326)
@@ -41,10 +41,18 @@ fixture_app_data <- function() {
       geometry = st_sfc(square(0), square(5), crs = 4326)
     ),
     neighbor_shapes = st_sf(ADMIN = "Elsewhere", geometry = st_sfc(square(10), crs = 4326)),
+    # major lakes by Natural Earth size rank, as step 11 stores them
+    lake_shapes = st_sf(scalerank = 1L, geometry = st_sfc(square(2), crs = 4326)),
+    # major rivers by Natural Earth size rank, as step 11 stores them
+    river_shapes = st_sf(
+      scalerank = c(0L, 6L),
+      geometry  = st_sfc(st_linestring(rbind(c(0.2, 0), c(0.2, 1))),
+                         st_linestring(rbind(c(5.2, 0), c(5.8, 1))), crs = 4326)
+    ),
     national_imagery = list(url = "basemap/national_imagery.jpg",
                             xmin = -100, ymin = -50, xmax = 900, ymax = 400),
     national_pan_bounds = c(lng1 = -1, lat1 = -1, lng2 = 12, lat2 = 2),
-    # shaded relief image corners, EPSG:5070 metres, as step 10 stores them
+    # shaded relief image corners, EPSG:5070 metres, as step 11 stores them
     relief_bounds = c(xmin = -4e6, ymin = -1e6, xmax = 5e6, ymax = 5e6),
     pop_dev     = pop_dev,
     msa_pop_dev = dplyr::distinct(pop_dev, MSA_GEOID, MSA, year, msa_pop),

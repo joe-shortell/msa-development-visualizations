@@ -117,7 +117,7 @@ The MSA view's dot map uses [CARTO Dark Matter](https://carto.com/basemaps) tile
 ### Running the app
 
 <!-- The one command to launch the app locally, and that it needs app/data built
-     by step 10. -->
+     by step 11. -->
 
 ## Testing
 

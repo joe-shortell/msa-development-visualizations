@@ -3,7 +3,7 @@
 # Keep this file free of library() calls and side effects.
 
 # Land cover years: one GIF frame per year, in this order.
-# Step 09 renders a frame for each and step 10 splits the GIFs back into
+# Step 09 renders a frame for each and step 11 splits the GIFs back into
 # yearly images for the app's year slider, so frame i is always lc_years[i].
 lc_years <- 1999:2024
 
@@ -26,10 +26,10 @@ slugify <- function(x) {
 # The map frame for each MSA's view, as a square in Web Mercator.
 #
 # One framing rule shared by the time-lapse GIF (steps 02, 09), the dots
-# (steps 04, 06, 07) and the app's dot map (stored by step 10), so the two maps in
+# (steps 04, 06, 07) and the app's dot map (stored by step 11), so the two maps in
 # the MSA view show the same area in the same projection.
 #
-# The square is centred on the MSA's centroid, computed exactly as step 10
+# The square is centred on the MSA's centroid, computed exactly as step 11
 # computes the app's circles (st_centroid() on lng/lat), so the circle that was
 # clicked sits in the middle of both maps. Its half-side is the largest
 # distance from that centre to any edge of the MSA's bounding box, measured in

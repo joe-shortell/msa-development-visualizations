@@ -11,11 +11,12 @@
 #   - data/raw/crosswalks/nhgis_blk{2000,2020}_bg2010.csv (NHGIS block -> 2010
 #     block group crosswalks)
 #   - internet access: step 05 downloads the Census county population files
-#     into data/raw/census_popest/ on its first run
+#     into data/raw/census_popest/ on its first run, and steps 10 and 11
+#     download Natural Earth layers
 #
 # Runtime warning: steps 02 and 09 are the raster steps and take hours, and
 # step 04 (block-level Census pulls) about an hour on a first run.
-# Steps 01, 03, 05-08 and 10 are comparatively quick.
+# Steps 01, 03, 05-08, 10 and 11 are comparatively quick.
 #
 # Dependency order (why this sequence):
 #   01 ─┬─> 02 ──> 03 ──────────┐
@@ -23,7 +24,8 @@
 #       └─> 04 ─┬─> 05 popest ──┘
 #               └─> 06 ──> 07 dots               [app input: dot map]
 #            02 ──────────> 09 gifs              [app input: land cover]
-#   07 + 08 + 09 ─────────> 10 app/data, app/www  (what the deployed app reads)
+#                           10 rivers, lakes     [app input: national basemap]
+#   07 + 08 + 09 + 10 ────> 11 app/data, app/www  (what the deployed app reads)
 #   (05 reads step 04's cached 2000 census blocks for its Broomfield fill.)
 
 library(here)
@@ -38,7 +40,8 @@ steps <- c(
   "07_creating_dots_for_dot_density_map.R",
   "08_combine_development_and_population_data.R",
   "09_create_and_run_gifs.R",
-  "10_build_app_data.R"
+  "10_download_rivers_and_lakes.R",
+  "11_build_app_data.R"
 )
 
 # check the key up front rather than hours into the run

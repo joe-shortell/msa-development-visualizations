@@ -29,7 +29,7 @@ msa_shapes <- readRDS(
 msa_list <- msa_shapes$MSA
 
 # Each MSA's frame: a Web Mercator square centred on the app's circle, the same
-# one the app's dot map opens to (msa_frame(), utils.R; stored by step 10).
+# one the app's dot map opens to (msa_frame(), utils.R; stored by step 11).
 msa_frames <- msa_frame(msa_shapes)
 
 # Optional: render only MSAs whose name contains the text given on the command
@@ -45,7 +45,7 @@ if (length(msa_filter) > 0) {
 
 # ---- 0. Parameters ---------------------------------------------------
 
-years <- lc_years   # utils.R; step 10 relies on the same order to split the GIFs
+years <- lc_years   # utils.R; step 11 relies on the same order to split the GIFs
 
 # Developed NLCD classes
 developed_classes <- 21:24
@@ -54,8 +54,7 @@ developed_classes <- 21:24
 # colours get lighter.
 # Four evenly spaced stops (1, 3, 5, 7) of Sunset's seven. Dense cores glow pale
 # yellow against the darker purple suburban fringe, and light colours read best
-# over the dark satellite basemap. Sunset's warm hues also echo the TealRose
-# rose used in the app.
+# over the dark satellite basemap.
 sunset_pal <- c(
   "21" = "#5C53A5",  # open space: deep purple
   "22" = "#CE6693",  # low intensity: magenta-rose
@@ -317,7 +316,7 @@ for (msa_name in msa_list) {
   )
 
   # Record the frame this GIF was drawn in, next to it.
-  # Step 10 compares it with msa_frame() and warns about any GIF drawn in a
+  # Step 11 compares it with msa_frame() and warns about any GIF drawn in a
   # different (older) frame, since such a GIF won't line up with the app's dot
   # map. Web Mercator metres; 1 m precision is far finer than a GIF pixel.
   write.csv(

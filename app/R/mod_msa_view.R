@@ -8,7 +8,7 @@
 #          grey ribbon holding the Developed Land legend and a year slider
 #          whose play button steps through the years (lc_ribbon()). The
 #          images are the frames of step 09's time-lapse GIF, split into
-#          yearly JPEGs by step 10.
+#          yearly JPEGs by step 11.
 # Both maps are Web Mercator and frame the same square, centred on the MSA's
 # circle (msa_frame() in R/utils.R), so they line up. The dot map's dots are
 # placed by 2010 block group and cover every block group in view, inside the
@@ -20,7 +20,7 @@
 # cover image's right border. The title's size is set so the longest MSA name
 # fills the width left of the button and its gap (msa_title_fit_js); a bar
 # below them (chart_slot) holds the comparison chart: where this MSA ranks
-# among all 30 on new land, population growth and land per new resident over
+# among all 30 on new land, population growth and new residents per new land over
 # the national map's year range and land type (chart_msa_ranges.R).
 # Both panels are boxes of the same size and the GIF's shape (msa_panel_style()),
 # so the dot map is exactly as wide and tall as the GIF beside it.
@@ -429,6 +429,7 @@ msaViewUI <- function(id, ppd, years, longest_title = NULL) {
         style = msa_column_style(),
         shiny::div(
           style = paste(msa_panel_style(), "container-type:inline-size;"),
+          shiny::tags$style(shiny::HTML(dot_map_controls_css(ns("dot_map")))),
           shiny::div(
             style = "width:100%; aspect-ratio:1;",
             leaflet::leafletOutput(ns("dot_map"), height = "100%")
@@ -525,7 +526,7 @@ msaViewServer <- function(id, app_data, selected_msa, controls) {
     # Load all of the MSA's yearly images at once, stacked in its box, and
     # show only the slider's year; moving the slider just switches which one
     # is visible (see lc_year_js), so it is instant even while playing.
-    # Step 10 writes the images to www/frames/<frame_dir>/<year>.jpg. They
+    # Step 11 writes the images to www/frames/<frame_dir>/<year>.jpg. They
     # fill a box that already has their shape and the dot map's size
     # (msa_panel_style()); object-fit:contain only guards against an image of
     # another shape being stretched. isolate(): the year is read once, for
@@ -608,12 +609,32 @@ msaViewServer <- function(id, app_data, selected_msa, controls) {
 
 ### drawing helpers --------------------------------------------------------------
 
+# The dot map's tile credit and zoom buttons, restyled for the dark tiles.
+# Leaflet draws both on white boxes, which glare on Dark Matter and pull the
+# eye off the map.
+# The credit (OpenStreetMap / CARTO) becomes plain text: no box, with the text
+# and its links in a muted light grey. The zoom buttons (+/-) get a dark grey,
+# partly see-through fill (the ribbons' #303030 at 70%), a faint divider and
+# border, and light grey symbols, brightening a little on hover. The selectors
+# start with the map's id, so they outrank leaflet.css's rules (including its
+# .leaflet-touch border) and leave the national map's controls alone.
+dot_map_controls_css <- function(map_id) {
+  paste0(
+    "#", map_id, " .leaflet-control-attribution { background: transparent; color: #8C8C8C; }\n",
+    "#", map_id, " .leaflet-control-attribution a { color: inherit; }\n",
+    "#", map_id, " .leaflet-bar { border: 1px solid rgba(255, 255, 255, 0.15); box-shadow: none; }\n",
+    "#", map_id, " .leaflet-bar a { background-color: rgba(48, 48, 48, 0.7);",
+    " color: #BFBFBF; border-bottom-color: rgba(255, 255, 255, 0.15); }\n",
+    "#", map_id, " .leaflet-bar a:hover { background-color: rgba(64, 64, 64, 0.85); color: #FFFFFF; }"
+  )
+}
+
 # The MSA base map: Web Mercator with CARTO Dark Matter tiles and the MSA outline,
 # opened on the same frame the time-lapse GIF shows.
 #
 # `shape` is one row of app_data$msa_shapes. Its frame_* corners are the square
 # step 09 drew the GIF in, and dots_* the larger area steps 06-07 filled with
-# dots; both come from msa_frame() in R/utils.R via step 10. The view is fitted
+# dots; both come from msa_frame() in R/utils.R via step 11. The view is fitted
 # to the frame with no padding, and zoomSnap = 0 lets Leaflet use any
 # fractional zoom, so it fits the frame exactly. (Any snapping rounds the zoom
 # down: whole levels can show up to twice the area, steps of 0.1 up to ~7%
@@ -688,7 +709,7 @@ add_dots <- function(map, dots) {
   )
 }
 
-# Web paths of an MSA's yearly land cover images, in year order: step 10
+# Web paths of an MSA's yearly land cover images, in year order: step 11
 # writes them to www/frames/<frame_dir>/<year>.jpg, served at frames/...
 lc_frame_srcs <- function(frame_dir, years) {
   paste0("frames/", frame_dir, "/", years, ".jpg")

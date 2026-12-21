@@ -87,8 +87,8 @@ bar_fraction <- function(x, lo, hi) {
   (x - lo) / (hi - lo)
 }
 
-# Colour scale for density: red (population loss) through pale yellow (zero
-# growth) to blue (growth), linear in value, plus what the legend bar needs.
+# Colour scale for density: magenta (population loss) through off-white (zero
+# growth) to dark blue (growth), linear in value, plus what the legend bar needs.
 #
 # The extremes are rebuilt from the values passed in, so the scale follows the
 # year range and land class. Returns

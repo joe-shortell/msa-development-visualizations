@@ -99,24 +99,122 @@ neighbor_shapes <- suppressWarnings(
 )
 sf_use_s2(TRUE)
 
+# Land borders as their own lines, without the Texas-Mexico border, which the
+# map leaves to the Rio Grande (a river line from step 10).
+# Leaflet can only outline a whole polygon, so the app draws the land without
+# outlines and these lines on top instead (national_basemap()). Built in
+# Albers, so the 5 km distances below are true metres:
+#   1. Make Mexico meet Texas exactly. The Census outline of Texas and Natural
+#      Earth's 1:50m Mexico don't match: in places Mexico runs several km into
+#      Texas (its edge there would show as stray border pieces), elsewhere
+#      they leave a pale gap (which would read as a border of its own). So
+#      Mexico takes in whatever lies within 15 km of both it and Texas, and
+#      is then cut off wherever a state is. Its edge along the U.S. is now
+#      exactly the states' edge.
+#   2. The border lines are every state's and neighbor's outline (coasts
+#      included, as before), merged so shared edges appear once, minus
+#      anything within 1 km of Texas's boundary where it runs within 15 km of
+#      Mexico.
+sf_use_s2(FALSE)
+st_agr(neighbor_shapes) <- "constant"
+states_m <- st_transform(state_shapes, 5070)
+tx_m     <- st_geometry(states_m[states_m$STUSPS == "TX", ])
+is_mx    <- neighbor_shapes$ADMIN == "Mexico"
+mx_m     <- st_geometry(st_transform(neighbor_shapes[is_mx, ], 5070))
+
+us_m     <- st_union(states_m)
+
+gap      <- st_intersection(st_buffer(mx_m, 15000), st_buffer(tx_m, 15000))
+st_geometry(neighbor_shapes)[is_mx] <- st_union(c(mx_m, gap)) |>
+  st_difference(us_m) |>
+  st_transform(4326)
+
+tx_mx_border <- st_intersection(st_boundary(tx_m), st_buffer(mx_m, 15000))
+border_lines <- c(
+  st_boundary(st_geometry(states_m)),
+  st_boundary(st_geometry(st_transform(neighbor_shapes, 5070)))
+) |>
+  st_union() |>
+  st_difference(st_buffer(tx_mx_border, 1000)) |>
+  st_transform(4326) |>
+  st_sf(geometry = _)
+sf_use_s2(TRUE)
+
+# Major rivers, from step 10, trimmed to the map's land.
+# Natural Earth's lines run on through the Great Lakes and out past the coast,
+# where the map already shows water, so they are cut to the union of the state
+# and neighbor outlines (planar on lng/lat, as with the crop above).
+sf_use_s2(FALSE)
+map_land <- st_union(c(st_geometry(state_shapes), st_geometry(neighbor_shapes)))
+river_shapes <- readRDS(here("data", "processed", "basemap", "rivers.rds")) |>
+  st_intersection(map_land) |>
+  suppressWarnings()
+
+# Major lakes, from step 10 (which leaves out the Great Lakes, already holes in
+# the land outlines), trimmed the same way, so no lake spills past a coast.
+lake_shapes <- readRDS(here("data", "processed", "basemap", "lakes.rds")) |>
+  st_intersection(map_land) |>
+  suppressWarnings()
+lake_shapes <- lake_shapes[!st_is_empty(lake_shapes), ]
+
+# Rivers stop at a lake's shore and resume on the far side: the stretch inside
+# each lake (Natural Earth's lake centerlines) is cut out with st_difference(),
+# using the lake shapes exactly as the map draws them.
+river_shapes <- st_difference(river_shapes, st_union(lake_shapes)) |>
+  suppressWarnings()
+river_shapes <- river_shapes[!st_is_empty(river_shapes), ]
+
+# The Rio Grande where it is the Texas-Mexico border, marked `border = TRUE` so
+# the app draws it a little thicker and stronger than other rivers
+# (river_style$border_weight / border_opacity), standing in for the border
+# line the map leaves out there.
+# It is the river lines within 4 km of that border (close enough to keep
+# nearly all of the Rio Grande, which wanders up to a few km from the Census
+# line, while tributaries such as the Pecos and Devils River are cut within a
+# few km of it), keeping only stretches longer than 10 km to drop those
+# stubs. That stretch is then cut out of the other rivers (a 5 m buffer, so
+# nothing is drawn twice) and added back as its own row.
+rio_grande <- river_shapes |>
+  st_intersection(st_transform(st_buffer(tx_mx_border, 4000), 4326)) |>
+  suppressWarnings()
+rio_grande_rank <- min(rio_grande$scalerank)
+rio_grande <- rio_grande |>
+  st_union() |>
+  st_line_merge() |>
+  st_cast("LINESTRING") |>
+  suppressWarnings()
+rio_grande <- st_union(rio_grande[as.numeric(st_length(st_transform(rio_grande, 5070))) > 10000])
+
+river_shapes <- river_shapes |>
+  st_difference(st_transform(st_buffer(st_transform(rio_grande, 5070), 5), 4326)) |>
+  suppressWarnings() |>
+  mutate(border = FALSE) |>
+  rbind(st_sf(scalerank = rio_grande_rank, border = TRUE, geometry = rio_grande))
+river_shapes <- river_shapes[!st_is_empty(river_shapes), ]
+sf_use_s2(TRUE)
+
 ### shaded relief for the national map ---------------------------------------------
-# Terrain under the national map's grey land, from Natural Earth's 1:10m "Gray
-# Earth with Shaded Relief and Hypsography" (public domain, ~1.85 km per pixel,
-# downloaded by hand into data/raw/natural_earth/GRAY_HR_SR/).
-# The app lays this image over its grey land polygons with a multiply blend
-# (basemap_css() in app/R/mod_map.R), so it can only darken: mid-greys shade
-# the land, and white leaves what's beneath unchanged.
+# Colour terrain under the national map's land, from Natural Earth's 1:10m
+# "Natural Earth II with Shaded Relief" (public domain, ~1.85 km per pixel, an
+# RGB GeoTIFF: land-cover tints under a hillshade), downloaded into
+# data/raw/natural_earth/NE2_HR_LC_SR/. Not the "Drainages" version: its rivers
+# are part of the image and would double step 10's river lines.
+# The app lays this image over its near-white land polygons with a multiply
+# blend (basemap_css() in app/R/mod_map.R), so it can only darken: on the land
+# the image shows in its own colours, and white leaves what's beneath unchanged.
 #   1. Crop to the same lng/lat box as neighbor_shapes, the land the map draws.
 #   2. Set everything that isn't land (oceans, the Gulf, the Great Lakes, which
-#      both shape layers cut out) to white, so the relief never tints water.
+#      both shape layers cut out) to white in all three bands, so the relief
+#      never tints water.
 #   3. Project to Albers (EPSG:5070, the national map's CRS) at 2 km per pixel,
-#      about one pixel per screen pixel at the map's opening zoom.
-#   4. Save as a greyscale JPEG in app/www/basemap/, served at basemap/relief.jpg.
+#      about one pixel per screen pixel at the map's opening zoom. terra
+#      reprojects each band separately.
+#   4. Save as a colour JPEG in app/www/basemap/, served at basemap/relief.jpg.
 # relief_bounds holds the image's corners in EPSG:5070 metres (xmin, ymin,
 # xmax, ymax). Unlike the rest of app_data it isn't lng/lat, because the app
 # places it with Proj4Leaflet's imageOverlay, which takes projected corners.
-relief_src <- here("data", "raw", "natural_earth", "GRAY_HR_SR", "GRAY_HR_SR.tif")
-relief <- terra::crop(terra::rast(relief_src), terra::ext(-140, -50, 12, 62))
+relief_src <- here("data", "raw", "natural_earth", "NE2_HR_LC_SR", "NE2_HR_LC_SR.tif")
+relief <- terra::crop(terra::rast(relief_src)[[1:3]], terra::ext(-140, -50, 12, 62))   # R, G, B
 
 land <- terra::vect(st_sf(geometry = c(st_geometry(state_shapes), st_geometry(neighbor_shapes))))
 relief <- terra::mask(relief, land, updatevalue = 255)
@@ -125,13 +223,13 @@ relief <- terra::project(relief, "EPSG:5070", res = 2000, method = "bilinear")
 relief_bounds <- as.vector(terra::ext(relief))[c("xmin", "ymin", "xmax", "ymax")]
 
 # The projected box's curved edges fall outside the source (NA): white, too.
-relief_px <- terra::as.matrix(relief, wide = TRUE)
+# as.array() gives rows x columns x bands, the layout magick reads as RGB.
+relief_px <- terra::as.array(relief)
 relief_px[is.na(relief_px)] <- 255
 relief_px <- pmin(pmax(relief_px, 0), 255) / 255
 
 dir.create(here("app", "www", "basemap"), showWarnings = FALSE, recursive = TRUE)
-magick::image_read(as.raster(relief_px)) |>
-  magick::image_convert(colorspace = "gray") |>
+magick::image_read(relief_px) |>
   magick::image_write(here("app", "www", "basemap", "relief.jpg"), format = "jpeg", quality = 85)
 
 ### tables ----------------------------------------------------------------------
@@ -153,6 +251,9 @@ saveRDS(
     msa_centers = msa_centers,
     state_shapes = state_shapes,
     neighbor_shapes = neighbor_shapes,
+    river_shapes = river_shapes,
+    lake_shapes  = lake_shapes,
+    border_lines = border_lines,
     relief_bounds = relief_bounds,   # EPSG:5070 metres, not lng/lat (see above)
     pop_dev     = pop_dev,
     msa_pop_dev = msa_pop_dev,

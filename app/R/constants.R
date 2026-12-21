@@ -5,25 +5,29 @@
 # --- map colors ---------------------------------------------------------------
 colors <- list(
   no_change = "#BDBDBD",  # circle fill where density is undefined
-  dot_gain  = "#009392",  # teal, the growth end of TealRose
-  dot_loss  = "#D0587E",  # rose, the loss end of TealRose
+  dot_gain  = "#4A73B5",  # blue, density_colors' growth side (one step in from
+                          # the end: the dark blue is lost on the dark tiles)
+  dot_loss  = "#DE77AE",  # magenta, density_colors' loss side (one step in from the end)
   median    = "#5BC0EB",  # sky blue: the median tick and label in the comparison chart
   selected  = "#F5B841",  # amber: the selected MSA in the comparison chart,
-                          # apart from the teal/rose scheme so it reads as a highlight
+                          # apart from the magenta/blue scheme so it reads as a highlight
   panel_grey = "#303030"  # the darkly theme's .well grey (the chart bar); also the
                           # ribbons under both MSA maps (step 09 uses the same grey)
 )
 
 # National circles are filled on a continuous scale of new residents per square
-# mile of new developed land (see density_palette() in stats.R), using CARTO's
-# TealRose diverging palette, ordered from loss to growth: rose where
-# population fell, cream at zero, teal where it grew. The same teal and rose
-# mark gain and loss dots in the MSA view, so the whole app reads as one scheme.
-density_colors <- c("#D0587E", "#D98994", "#E5B9AD", "#F1EAC8", "#B1C7B3", "#72AAA1", "#009392")
+# mile of new developed land (see density_palette() in stats.R), on a
+# magenta-dark blue diverging palette (the magenta side from ColorBrewer's
+# PiYG), ordered from loss to growth: magenta where population fell, off-white
+# at zero, dark blue where it grew. Neither hue appears in the national map's
+# Natural Earth II terrain (greens, tans, browns), so the circles stand out
+# from it. The same magenta and blue mark loss and gain dots in the MSA view,
+# so the whole app reads as one scheme.
+density_colors <- c("#C51B7D", "#DE77AE", "#F1B6DA", "#F2EEF0", "#9DB4DA", "#4A73B5", "#1F3C88")
 
 # --- time-lapse GIF frame size --------------------------------------------------
-# Pixel size of the GIFs R/08 renders (its gif_w_px x gif_h_px: a square map
-# with the title ribbon beneath it), and so of the yearly images step 10
+# Pixel size of the GIFs R/09 renders (its gif_w_px x gif_h_px: a square map
+# with the title ribbon beneath it), and so of the yearly images step 11
 # splits them into. The MSA view sizes both of its panels to this shape, so if
 # step 09's frame size changes, update it here too.
 gif_size <- c(width = 800, height = 992)
@@ -31,6 +35,15 @@ gif_size <- c(width = 800, height = 992)
 # Play button speed: milliseconds per year when the year slider under the land
 # cover image plays through the years on its own.
 lc_play_ms <- 1000
+
+# How long each of the national side panel's rotating paragraphs stays fully
+# shown (rotating_paragraphs(), side_panel.R): long enough to read it, at
+# side_panel_ms_per_word (300 ms, about 200 words a minute, an easy pace),
+# but never less than side_panel_min_ms. side_panel_fade_ms is each fade
+# out and fade in.
+side_panel_ms_per_word <- 300
+side_panel_min_ms      <- 4000
+side_panel_fade_ms     <- 800
 
 # Height of the GIF's grey ribbon as a share of the map's width (the map is
 # square): R/09's ribbon_height (130pt) over its frame_w_in (7.5in = 540pt),
@@ -269,13 +282,32 @@ basemap_colors <- list(
   msa_border    = "#A8A8A8"   # the dot map's MSA outline (the national map's is gold, control_colors$accent)
 )
 
-# Shaded relief under the national map's land: Natural Earth's Gray Earth,
-# reprojected to Albers by step 10 and served from www/basemap/relief.jpg.
-# It is blended with multiply (basemap_css() in mod_map.R), so it only darkens.
-# relief_opacity sets how strongly the terrain shows: 0 = flat grey land as
-# before, 1 = the full Gray Earth tones. Change it here; no step-10 re-run needed.
+# Shaded relief under the national map's land: Natural Earth II's colour
+# terrain, reprojected to Albers by step 11 and served from www/basemap/relief.jpg.
+# It is blended with multiply (basemap_css() in mod_map.R), so it only darkens,
+# and the land fill beneath it (basemap_colors$land) tints it.
+# relief_opacity sets how strongly the terrain shows: 0 = flat grey land,
+# 1 = the full Natural Earth II colours. Change it here; no step-10 re-run needed.
 relief_url     <- "basemap/relief.jpg"
-relief_opacity <- 0.5
+relief_opacity <- 0.85
+
+# Major rivers on the national map: Natural Earth's lines from step 10, drawn
+# above the relief (so it never darkens them) and below the labels.
+# Width follows Natural Earth's size rank: `widest` px for rank 0 (the
+# Mississippi, Missouri) tapering to `narrowest` at max_rank, the smallest rank
+# step 10 keeps (its river_max_rank). Change these here; no re-run needed.
+river_style <- list(
+  color     = "#4F86B0",   # a saturated mid-blue, between the water fill and the water labels' #2F5F86
+  opacity   = 0.4,       # 0-1; below 1 lets a little of the terrain show through
+  widest    = 1.1,
+  narrowest = 0.5,
+  max_rank  = 6,
+  # the Rio Grande along Texas, which stands in for the Texas-Mexico border
+  # (step 11 marks it border = TRUE): a bit thicker and stronger than its
+  # rank alone gives (about 0.7 px at 0.4)
+  border_weight  = 0.5,
+  border_opacity = 0.7
+)
 
 # Fixed-position place labels for the national view (lng/lat), styled by class
 # in mapUI(): countries in spaced caps, water in italic blue-grey.
@@ -307,6 +339,27 @@ ocean_labels <- data.frame(
   bend   = c(-10, 10),
   length = c(170, 180)
 )
+
+# The five Great Lakes, labelled like the oceans (same parameters, same serif
+# italic, drawn by ocean_label_html()) but smaller and with tighter letter
+# spacing (lake_label_spacing; .lake-label in basemap_css()), so they stay
+# quiet. Each arc runs along its lake's long axis, as the lake looks in the
+# map's Albers projection: east of the central meridian (96°W) Albers turns
+# east-west lines about 5-11° anticlockwise, so the tilts include that.
+#   Superior  across the lake, arching north with its north shore
+#   Michigan  down the lake, north to south
+#   Huron     down the main basin, north-west to south-east
+#   Erie, Ontario  along each lake, rising to the east-north-east
+lake_labels <- data.frame(
+  label  = c("Lake Superior", "Lake Michigan", "Lake Huron", "Lake Erie", "Lake Ontario"),
+  id     = c("superior", "michigan", "huron", "erie", "ontario"),
+  lng    = c(-88.0, -86.85, -82.6, -81.3, -77.8),
+  lat    = c(47.4, 43.7, 44.7, 42.12, 43.65),
+  angle  = c(-6, 85, 55, -28, -20),
+  bend   = c(7, -6, 3, 2, 2),
+  length = c(110, 95, 70, 75, 75)
+)
+lake_label_spacing <- 0.5   # letter spacing in px (the oceans' is 3)
 
 # --- shared leaflet styling ---------------------------------------------------
 # The national map's hover label. Its position is set by national_basemap()'s
